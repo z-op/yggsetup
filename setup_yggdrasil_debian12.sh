@@ -2,13 +2,13 @@
 #
 # setup_yggdrasil_debian12.sh — yggdrasil auto-setup for Debian 12 (bookworm) x64
 #
-# Creates an outbound-only yggdrasil node:
+# Creates a reachable yggdrasil node:
 #   - fresh identity key on every run
-#   - public peers in AT/DE/FR (outbound connections only)
-#   - no public listeners (Listen: []), so nobody can dial in
+#   - public peers in AT/DE/FR (outbound connections)
+#   - inbound listeners on tcp/65534 (tls), so others can dial in
 #   - admin socket on local unix socket only
 #
-# Prints the node public key and yggdrasil IPv6 address when done.
+# Prints the node public key, yggdrasil IPv6 address and an SSH example.
 #
 # Usage (one command, as root):
 #   curl -fsSL https://raw.githubusercontent.com/z-op/yggsetup/main/setup_yggdrasil_debian12.sh | sudo bash
@@ -24,6 +24,9 @@ PEERS=(
   "tls://109.176.250.101:65534"  # Austria
   "tls://yggdrasil.su:62586"     # Germany
   "tls://51.15.204.214:54321"    # France
+)
+LISTEN=(
+  "tls://[::]:65534"     # inbound peers, dual-stack (IPv4+IPv6)
 )
 
 log() { echo "[yggsetup] $*"; }
@@ -84,7 +87,13 @@ fi
     echo "    \"${PEERS[$i]}\"$comma"
   done
   echo "  ],"
-  echo "  \"Listen\": [],"
+  echo "  \"Listen\": ["
+  for i in "${!LISTEN[@]}"; do
+    comma=","
+    [ "$i" -eq $((${#LISTEN[@]} - 1)) ] && comma=""
+    echo "    \"${LISTEN[$i]}\"$comma"
+  done
+  echo "  ],"
   echo "  \"MulticastInterfaces\": [],"
   echo "  \"IfName\": \"auto\","
   echo "  \"IfMTU\": 65535,"
@@ -122,7 +131,7 @@ for i in $(seq 1 20); do
   sleep 2
   if [ -z "$YGG_IP" ]; then
     YGG_IP=$(ip -6 -o addr show scope global 2>/dev/null \
-      | awk '$4 ~ /^200:/ {print $4; exit}' || true)
+      | awk '$2 ~ /^tun/ {print $4; exit}' || true)
   fi
   [ -n "$YGG_IP" ] && break
 done
@@ -135,7 +144,9 @@ log "=============================================="
 log "  PUBLIC KEY : $PUBKEY"
 log "  YGGDRASIL IP: $YGG_IP"
 log "=============================================="
-log "outbound-only node: Listen is empty, inbound connections impossible."
+YGG_ADDR=${YGG_IP%/*}
+log "ssh via ygg: ssh <user>@$YGG_ADDR"
+log "inbound listener: tls://[::]:65534 (dual-stack)"
 if $CTL -endpoint "unix://$SOCK" getPeers >/dev/null 2>&1; then
   log "peers:"
   $CTL -endpoint "unix://$SOCK" getPeers 2>/dev/null || true
